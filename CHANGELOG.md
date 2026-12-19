@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.2.2 - 2026-12-19
+
+### Added
+
+- Get_Attribute_List (0x03) on every object: several attributes in one request, each
+  with its own status. An unknown attribute gives the general status attribute list
+  error (0x0A); the others are still read
+
+### Fixed
+
+- The originator (`open_io`, `enip-sim io`) receives UDP only on the local address of its
+  TCP session instead of on every interface. A session over loopback still listens on
+  all of them, because a device behind a published Docker port answers on the bridge
+- The originator sends to the address its TCP session reached instead of looking the host
+  name up again, and now also works over IPv6
+- The `wrong_assembly` fault also corrupts an assembly read with Get_Attributes_All, not
+  only with Get_Attribute_Single
+
 ## 0.2.1 - 2026-11-15
 
 ### Fixed

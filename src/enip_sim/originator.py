@@ -7,6 +7,7 @@ simulator out and for tests; a production scanner belongs in a full stack.
 """
 from __future__ import annotations
 
+import ipaddress
 import os
 import socket
 import struct
@@ -60,7 +61,7 @@ def io_connection_path(*, config: int, consumed: int, produced: int) -> bytes:
 class IOConnection:
     """An open Class 1 connection, seen from the originator."""
 
-    def __init__(self, client: "EnipClient", sock: socket.socket, *, target: tuple[str, int],
+    def __init__(self, client: "EnipClient", sock: socket.socket, *, target: tuple,
                  ot_cid: int, to_cid: int, serial: int, orig_serial: int, rpi_ms: float,
                  output_size: int, input_only: bool, path: bytes):
         self.client = client
@@ -199,8 +200,24 @@ def open_io(client: "EnipClient", *, output_instance: int, input_instance: int,
             heartbeat_instance: int = 198, large: bool = False) -> IOConnection:
     """Open a Class 1 connection over ``client``'s session (see EnipClient.open_io)."""
     from .client import ForwardOpenError
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.bind(("", 0))
+    session = client._sock
+    if session is None:
+        raise ConnectionError("not connected")
+    # The device sends T->O to the address it sees as the TCP peer and takes O->T only
+    # from there, so use the TCP session's own addresses: no listening on the other
+    # interfaces, and no second name lookup that could find another address. The [2:] are
+    # IPv6's flow info and scope id.
+    # Loopback is the exception: behind it may be a published Docker port. The container
+    # then sees the bridge address as the peer, and T->O arrives on that interface.
+    local, remote = session.getsockname(), session.getpeername()
+    if ipaddress.ip_address(local[0].partition("%")[0]).is_loopback:
+        local = ("", 0)
+    sock = socket.socket(session.family, socket.SOCK_DGRAM)
+    try:
+        sock.bind((local[0], 0, *local[2:]))
+    except OSError:
+        sock.close()
+        raise
     sock.settimeout(_RECV_POLL)
     my_port = sock.getsockname()[1]
     to_cid = int.from_bytes(os.urandom(4), "little") | 1
@@ -230,6 +247,6 @@ def open_io(client: "EnipClient", *, output_instance: int, input_instance: int,
     for type_id, item in reply_items:
         if type_id == enc.ITEM_SOCKADDR_O2T:
             port = enc.decode_sockaddr(item)[1] or IO_PORT
-    return IOConnection(client, sock, target=(client.host, port), ot_cid=ot_cid,
+    return IOConnection(client, sock, target=(remote[0], port, *remote[2:]), ot_cid=ot_cid,
                         to_cid=echoed, serial=serial, orig_serial=orig_serial, rpi_ms=rpi_ms,
                         output_size=output_size, input_only=input_only, path=path)

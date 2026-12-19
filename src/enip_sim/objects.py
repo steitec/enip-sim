@@ -1,11 +1,12 @@
 """CIP objects: an attribute dictionary plus the standard attribute services.
 
-An object answers Get_Attribute_Single, Get_Attributes_All and Set_Attribute_Single;
-anything else (Reset, Forward_Open, model-specific services) is supplied as an extra
-service handler. Builders create the standard objects a device needs.
+An object answers Get_Attribute_Single, Get_Attributes_All, Get_Attribute_List and
+Set_Attribute_Single; anything else (Reset, Forward_Open, model-specific services) is
+supplied as an extra service handler. Builders create the standard objects a device needs.
 """
 from __future__ import annotations
 
+import struct
 from typing import Callable
 
 from . import cip, datatypes
@@ -87,6 +88,8 @@ class CIPObject:
             out = b"".join(self.attributes[a].get_bytes()
                            for a in self.all_order if a in self.attributes)
             return cip.SUCCESS, out, []
+        if code == cip.GET_ATTRIBUTE_LIST:
+            return self._get_attribute_list(data)
         if code == cip.SET_ATTRIBUTE_SINGLE:
             attribute = self.attributes.get(path.attribute)
             if attribute is None:
@@ -95,6 +98,26 @@ class CIPObject:
                 return cip.ATTRIBUTE_NOT_SETTABLE, b"", []
             return attribute.set_bytes(data), b"", []
         return cip.SERVICE_NOT_SUPPORTED, b"", []
+
+    def _get_attribute_list(self, data: bytes) -> tuple[int, bytes, list[int]]:
+        """Request: a count and that many attribute ids. Reply: the count, then id, status
+        and (on success) value of each, in the requested order. One unknown attribute
+        makes the general status an attribute list error; the others are still read.
+        Bytes after the list are ignored: pycomm3 puts its route path there."""
+        if len(data) < 2:
+            return cip.NOT_ENOUGH_DATA, b"", []
+        (count,) = struct.unpack_from("<H", data, 0)
+        if len(data) < 2 + 2 * count:
+            return cip.NOT_ENOUGH_DATA, b"", []
+        status, out = cip.SUCCESS, struct.pack("<H", count)
+        for number in struct.unpack_from(f"<{count}H", data, 2):
+            attribute = self.attributes.get(number)
+            if attribute is None:
+                status = cip.ATTRIBUTE_LIST_ERROR
+                out += struct.pack("<HH", number, cip.ATTRIBUTE_NOT_SUPPORTED)
+            else:
+                out += struct.pack("<HH", number, cip.SUCCESS) + attribute.get_bytes()
+        return status, out, []
 
 
 # --- builders for the standard objects ----------------------------------------------
@@ -130,7 +153,6 @@ def assembly_object(*, instance: int, size: int, data: bytes | None = None,
 
 def message_router_object(classes: list[int]) -> CIPObject:
     """Message Router object (class 0x02). Attribute 1 lists the implemented classes."""
-    import struct
     body = struct.pack("<H", len(classes)) + b"".join(
         struct.pack("<H", c) for c in classes)
     return CIPObject(cip.MESSAGE_ROUTER, 1, {1: Attribute("RAW", body)}, all_order=[1])
@@ -154,7 +176,6 @@ def tcpip_interface_object(*, ip: str = "0.0.0.0", netmask: str = "0.0.0.0",
     """TCP/IP Interface object (class 0xF5), the attributes a scanner reads to learn
     the network configuration."""
     import socket as _socket
-    import struct
 
     def packed_ip(address: str) -> int:
         return struct.unpack("<I", _socket.inet_aton(address))[0]

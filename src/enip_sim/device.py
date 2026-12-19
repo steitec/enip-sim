@@ -6,6 +6,7 @@ the device handles CIP object access.
 """
 from __future__ import annotations
 
+import struct
 from dataclasses import dataclass
 from typing import Any, Iterable
 
@@ -103,11 +104,33 @@ class Device:
                 return cip.encode_mr_reply(service, reject["status"])
 
         status, reply_data, additional = self.message(service, path, data)
-        if (status == cip.SUCCESS and service == cip.GET_ATTRIBUTE_SINGLE
-                and path.class_id == cip.ASSEMBLY and reply_data
-                and self.faults.take("wrong_assembly") is not None):
-            reply_data = bytes([reply_data[0] ^ 0xFF]) + reply_data[1:]
+        if path.class_id == cip.ASSEMBLY:
+            at = self._assembly_data_offset(service, path, data, status, reply_data)
+            if at is not None and self.faults.take("wrong_assembly") is not None:
+                reply_data = (reply_data[:at] + bytes([reply_data[at] ^ 0xFF])
+                              + reply_data[at + 1:])
         return cip.encode_mr_reply(service, status, additional=additional, data=reply_data)
+
+    def _assembly_data_offset(self, service: int, path: cip.Path, request: bytes,
+                              status: int, reply: bytes) -> int | None:
+        """Where the assembly's data starts in an explicit read's reply, None if the
+        reply has none."""
+        at = None
+        if service in (cip.GET_ATTRIBUTE_SINGLE, cip.GET_ATTRIBUTES_ALL):
+            at = 0 if status == cip.SUCCESS else None
+        elif (service == cip.GET_ATTRIBUTE_LIST
+              and status in (cip.SUCCESS, cip.ATTRIBUTE_LIST_ERROR)):
+            attributes = self.objects[(path.class_id, path.instance)].attributes
+            offset = 2                                  # the count
+            (count,) = struct.unpack_from("<H", request, 0)
+            for number in struct.unpack_from(f"<{count}H", request, 2):
+                offset += 4                             # id and status
+                if number == 3:
+                    at = offset
+                    break
+                if number in attributes:
+                    offset += len(attributes[number].get_bytes())
+        return at if at is not None and at < len(reply) else None
 
     # --- implicit (Class 1) data -----------------------------------------------------
     def write_outputs(self, data: bytes) -> None:

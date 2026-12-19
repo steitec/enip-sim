@@ -6,9 +6,9 @@
 # enip-sim
 
 [![CI](https://github.com/steitec/enip-sim/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/steitec/enip-sim/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/enip-sim?v=0.2.1)](https://pypi.org/project/enip-sim/)
-[![Python](https://img.shields.io/pypi/pyversions/enip-sim?v=0.2.1)](https://pypi.org/project/enip-sim/)
-[![License](https://img.shields.io/pypi/l/enip-sim?v=0.2.1)](https://github.com/steitec/enip-sim/blob/main/LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/enip-sim?v=0.2.2)](https://pypi.org/project/enip-sim/)
+[![Python](https://img.shields.io/pypi/pyversions/enip-sim?v=0.2.2)](https://pypi.org/project/enip-sim/)
+[![License](https://img.shields.io/pypi/l/enip-sim?v=0.2.2)](https://github.com/steitec/enip-sim/blob/main/LICENSE)
 
 Simulated **EtherNet/IP (CIP)** devices that **behave**: an AC drive whose motor ramps
 up when you set the run bit in its output assembly and trips when you tell it to, an
@@ -28,7 +28,7 @@ and Large_Forward_Open, io-block loopback, the drive ramping up at a 20 ms RPI (
 packets in 2 s), Forward_Close, and a wrong size rejected with 0x0109 and the expected
 size.
 
-Walkthroughs, CI recipes and troubleshooting will live in the
+Walkthroughs, CI recipes and troubleshooting live in the
 [wiki](https://github.com/steitec/enip-sim/wiki); this README is the reference.
 
 ```console
@@ -171,14 +171,16 @@ enip-sim implements the EtherNet/IP encapsulation layer, CIP explicit messaging 
 | layer | what |
 |---|---|
 | encapsulation | RegisterSession / UnRegisterSession, ListIdentity, ListServices, ListInterfaces, NOP, SendRRData, SendUnitData |
-| CIP services | Get_Attribute_Single, Get_Attributes_All, Set_Attribute_Single, Reset; Unconnected_Send |
+| CIP services | Get_Attribute_Single, Get_Attributes_All, Get_Attribute_List, Set_Attribute_Single, Reset; Unconnected_Send |
 | connections | Forward_Open / Large_Forward_Open / Forward_Close: connected (Class 3) explicit messaging and implicit (Class 1) I/O |
 | implicit I/O | cyclic O→T / T→O assembly data over UDP 2222, point-to-point, see [Implicit I/O](#implicit-class-1-io) |
 
 Messages come in unconnected (SendRRData, optionally wrapped in an Unconnected_Send) or
 connected (a Forward_Open, then SendUnitData). A request to an unknown class or instance
 answers *path destination unknown* (0x05); an unknown attribute, *attribute not
-supported* (0x14); a write to a read-only attribute, *attribute not settable* (0x0E).
+supported* (0x14) — in a Get_Attribute_List next to that attribute, with the general
+status *attribute list error* (0x0A); a write to a read-only attribute, *attribute not
+settable* (0x0E).
 
 ## Implicit (Class 1) I/O
 

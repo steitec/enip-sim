@@ -56,3 +56,21 @@ def test_assembly_read_write_through_device():
     _, status, _, data = cip.decode_mr_reply(reply)
     assert status == cip.SUCCESS
     assert data == b"\x11\x22"
+
+
+def test_wrong_assembly_corrupts_the_data_however_it_is_read():
+    """The fault covers every explicit read of the data attribute, not only
+    Get_Attribute_Single; the size attribute and the status words stay intact."""
+    assembly = obj.assembly_object(instance=100, size=2, data=b"\x01\x02")
+    device = Device("dev", [assembly])
+    device.faults.inject("wrong_assembly")
+    path = cip.encode_path(cip.ASSEMBLY, 100)
+
+    def read(service, data):
+        reply = device.handle(cip.encode_mr_request(service, path, data))
+        _, status, _, body = cip.decode_mr_reply(reply)
+        assert status == cip.SUCCESS
+        return body
+    assert read(cip.GET_ATTRIBUTES_ALL, b"") == b"\xfe\x02"
+    assert read(cip.GET_ATTRIBUTE_LIST, bytes.fromhex("0200" "0400" "0300" "0100")) == bytes.fromhex(
+        "0200" "04000000" "0200" "03000000" "fe02")

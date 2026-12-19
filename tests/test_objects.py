@@ -1,6 +1,8 @@
 """CIP objects: attribute access and the standard services."""
 from __future__ import annotations
 
+import struct
+
 from enip_sim import cip
 from enip_sim import objects as obj
 
@@ -83,3 +85,37 @@ def test_assembly_rejects_wrong_size_write():
                                     cip.decode_path(cip.encode_path(0x04, 100, 3)),
                                     b"\x01\x02")
     assert status == cip.NOT_ENOUGH_DATA
+
+
+def attribute_list(obj_, *ids, count=None, tail=b""):
+    count = len(ids) if count is None else count
+    request = struct.pack(f"<{len(ids) + 1}H", count, *ids) + tail
+    return obj_.service(cip.GET_ATTRIBUTE_LIST,
+                        cip.decode_path(cip.encode_path(obj_.class_id, obj_.instance)), request)
+
+
+def test_get_attribute_list_answers_in_the_requested_order():
+    status, data, _ = attribute_list(make_identity(), 7, 1)
+    assert status == cip.SUCCESS
+    assert data == (bytes.fromhex("0200")                         # two attributes
+                    + bytes.fromhex("07000000") + b"\x0eenip-sim drive"
+                    + bytes.fromhex("01000000") + bytes.fromhex("4b00"))
+
+
+def test_get_attribute_list_reports_an_unknown_attribute_and_still_reads_the_rest():
+    status, data, _ = attribute_list(make_identity(), 99, 1)
+    assert status == 0x0A                                         # attribute list error
+    assert data == bytes.fromhex("0200" "63001400" "01000000" "4b00")
+
+
+def test_get_attribute_list_rejects_a_short_request():
+    assert attribute_list(make_identity(), 1, count=2)[0] == cip.NOT_ENOUGH_DATA
+    identity = make_identity()
+    path = cip.decode_path(cip.encode_path(0x01, 1))
+    assert identity.service(cip.GET_ATTRIBUTE_LIST, path, b"\x01")[0] == cip.NOT_ENOUGH_DATA
+
+
+def test_get_attribute_list_ignores_trailing_data():
+    """pycomm3 appends its route path to an unconnected request by default."""
+    status, data, _ = attribute_list(make_identity(), 1, tail=b"\x01\x00\x20\x02")
+    assert (status, data) == (cip.SUCCESS, bytes.fromhex("0100" "01000000" "4b00"))

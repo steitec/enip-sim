@@ -48,6 +48,7 @@ PATH_SEGMENT_ERROR = 0x04
 PATH_DESTINATION_UNKNOWN = 0x05
 SERVICE_NOT_SUPPORTED = 0x08
 INVALID_ATTRIBUTE_VALUE = 0x09
+ATTRIBUTE_LIST_ERROR = 0x0A
 ALREADY_IN_MODE = 0x0B
 OBJECT_STATE_CONFLICT = 0x0C
 ATTRIBUTE_NOT_SETTABLE = 0x0E
@@ -68,6 +69,7 @@ STATUS_NAMES = {
     PATH_DESTINATION_UNKNOWN: "Path destination unknown",
     SERVICE_NOT_SUPPORTED: "Service not supported",
     INVALID_ATTRIBUTE_VALUE: "Invalid attribute value",
+    ATTRIBUTE_LIST_ERROR: "Attribute list error",
     ALREADY_IN_MODE: "Already in requested mode or state",
     OBJECT_STATE_CONFLICT: "Object state conflict",
     ATTRIBUTE_NOT_SETTABLE: "Attribute not settable",
