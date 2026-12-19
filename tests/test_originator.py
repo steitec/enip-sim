@@ -169,3 +169,53 @@ def test_receive_survives_connection_reset(block, monkeypatch):
     with block.open_io(rpi_ms=20) as io:
         assert io.wait_for_inputs(lambda d: d is not None) is not None
     assert ResettingSocket.resets == 1
+
+
+def test_originator_listens_only_on_the_address_of_its_tcp_session(block):
+    """Not on every interface: T->O comes to the address the device sees as TCP peer."""
+    with block.client() as client:
+        with client.open_io(output_instance=101, input_instance=100, config_instance=102,
+                            output_size=2, input_size=2, rpi_ms=20) as io:
+            assert io._sock.getsockname()[0] == client._sock.getsockname()[0] == "127.0.0.1"
+
+
+def test_originator_sends_to_the_address_its_tcp_session_reached(block):
+    """A host name can resolve to several addresses; O->T must go to the device the
+    TCP session is with, not to whatever the name resolves to next."""
+    with block.client() as client:
+        client.host = "name.invalid"
+        with client.open_io(output_instance=101, input_instance=100, config_instance=102,
+                            output_size=2, input_size=2, rpi_ms=20) as io:
+            io.set_outputs(b"\x55\xaa")
+            io.run()
+            assert io.wait_for_inputs(lambda data: data == b"\x55\xaa") == b"\x55\xaa"
+
+
+def test_open_io_over_ipv6():
+    import socket
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as probe:
+            probe.bind(("::1", 0))
+    except OSError:
+        pytest.skip("no IPv6 loopback here")
+    from enip_sim import profile as prof
+    from enip_sim.client import EnipClient
+    from enip_sim.server import Server
+    server = Server(prof.build_device("io-block"), host="::1", port=0, io_port=0)
+    port = server.start()
+    try:
+        with EnipClient("::1", port) as client:
+            with client.open_io(output_instance=101, input_instance=100, config_instance=102,
+                                output_size=2, input_size=2, rpi_ms=20) as io:
+                io.set_outputs(b"\x55\xaa")
+                io.run()
+                io.wait_for_inputs(lambda data: data == b"\x55\xaa")
+    finally:
+        server.stop()
+
+
+def test_open_io_on_a_closed_client_says_not_connected():
+    from enip_sim.client import EnipClient
+    with pytest.raises(ConnectionError, match="not connected"):
+        EnipClient("127.0.0.1", 1).open_io(output_instance=101, input_instance=100,
+                                           config_instance=102, output_size=2, input_size=2)

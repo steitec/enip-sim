@@ -59,3 +59,12 @@ def test_pycomm3_list_identity(driver):
     assert identity["product_name"] == "enip-sim test"
     assert identity["product_code"] == 0x1234
     assert identity["revision"] == {"major": 2, "minor": 7}
+
+
+def test_pycomm3_get_attribute_list(driver):
+    result = driver.generic_message(service=Services.get_attribute_list,
+                                    class_code=0x01, instance=1,
+                                    request_data=bytes.fromhex("0200" "0100" "0300"),
+                                    connected=False, unconnected_send=False, name="list")
+    assert result.error is None
+    assert result.value == bytes.fromhex("0200" "01000000" "4b00" "03000000" "3412")
