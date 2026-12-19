@@ -15,8 +15,10 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - The originator (`open_io`, `enip-sim io`) receives UDP only on the local address of its
-  TCP session instead of on every interface, and sends to the address that session
-  reached instead of looking the host name up again. It now also works over IPv6
+  TCP session instead of on every interface. A session over loopback still listens on
+  all of them, because a device behind a published Docker port answers on the bridge
+- The originator sends to the address its TCP session reached instead of looking the host
+  name up again, and now also works over IPv6
 - The `wrong_assembly` fault also corrupts an assembly read with Get_Attributes_All, not
   only with Get_Attribute_Single
 

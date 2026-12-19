@@ -171,12 +171,47 @@ def test_receive_survives_connection_reset(block, monkeypatch):
     assert ResettingSocket.resets == 1
 
 
-def test_originator_listens_only_on_the_address_of_its_tcp_session(block):
+def lan_address() -> str:
+    """This machine's address on a non-loopback interface (connect sends no packet)."""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))
+        except OSError:
+            pytest.skip("no network interface besides loopback")
+        return probe.getsockname()[0]
+
+
+def test_originator_listens_only_on_the_address_of_its_tcp_session():
     """Not on every interface: T->O comes to the address the device sees as TCP peer."""
-    with block.client() as client:
-        with client.open_io(output_instance=101, input_instance=100, config_instance=102,
-                            output_size=2, input_size=2, rpi_ms=20) as io:
-            assert io._sock.getsockname()[0] == client._sock.getsockname()[0] == "127.0.0.1"
+    from enip_sim import profile as prof
+    from enip_sim.client import EnipClient
+    from enip_sim.server import Server
+    address = lan_address()
+    server = Server(prof.build_device("io-block"), host=address, port=0, io_port=0)
+    port = server.start()
+    try:
+        with EnipClient(address, port) as client:
+            with client.open_io(output_instance=101, input_instance=100, config_instance=102,
+                                output_size=2, input_size=2, rpi_ms=20) as io:
+                assert io._sock.getsockname()[0] == address
+                io.wait_for_inputs(lambda data: data is not None)
+    finally:
+        server.stop()
+
+
+def test_loopback_originator_hears_a_device_in_a_container(block):
+    """Through a published Docker port the device sees the bridge address as the peer of
+    a connection to 127.0.0.1, so its T->O data arrives on that interface."""
+    import socket
+    from enip_sim.io import encode_io_packet
+    address = lan_address()
+    with block.open_io(rpi_ms=20) as io, \
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as device:
+        block.inject("connection_timeout")                # only the packet below counts
+        packet = encode_io_packet(io.to_cid, 1, 1, b"\x12\x34", run=None)
+        device.sendto(packet, (address, io._sock.getsockname()[1]))
+        io.wait_for_inputs(lambda data: data == b"\x12\x34")
 
 
 def test_originator_sends_to_the_address_its_tcp_session_reached(block):

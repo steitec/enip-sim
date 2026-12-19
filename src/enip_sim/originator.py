@@ -7,6 +7,7 @@ simulator out and for tests; a production scanner belongs in a full stack.
 """
 from __future__ import annotations
 
+import ipaddress
 import os
 import socket
 import struct
@@ -206,7 +207,11 @@ def open_io(client: "EnipClient", *, output_instance: int, input_instance: int,
     # from there, so use the TCP session's own addresses: no listening on the other
     # interfaces, and no second name lookup that could find another address. The [2:] are
     # IPv6's flow info and scope id.
+    # Loopback is the exception: behind it may be a published Docker port. The container
+    # then sees the bridge address as the peer, and T->O arrives on that interface.
     local, remote = session.getsockname(), session.getpeername()
+    if ipaddress.ip_address(local[0].partition("%")[0]).is_loopback:
+        local = ("", 0)
     sock = socket.socket(session.family, socket.SOCK_DGRAM)
     try:
         sock.bind((local[0], 0, *local[2:]))
